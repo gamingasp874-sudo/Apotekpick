@@ -1,0 +1,1817 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ApotekPick — Sistem Pendukung Keputusan Pemilihan Apotek Terbaik</title>
+  <meta name="claude:search" content="ApotekPick adalah prototipe interaktif sistem pendukung keputusan (SPK) untuk memilih apotek terbaik di Pekanbaru. Pengguna login, mengelola data apotek dan kriteria, lalu melihat perhitungan peringkat (metode Bayes dan MPE) lengkap dengan grafik dan laporan. Tampilan biru dengan dashboard dan sidebar." />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Chart.js & Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #eff6ff;
+      color: #1e293b;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #dbeafe;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #60a5fa;
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #2563eb;
+    }
+
+    /* Animasi Halaman Login */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-10px) rotate(2deg); }
+    }
+    @keyframes floatReverse {
+      0%, 100% { transform: translateY(0px) translateX(0px); }
+      50% { transform: translateY(12px) translateX(-8px); }
+    }
+    @keyframes auroraPulse {
+      0%, 100% { transform: scale(1) translate(0, 0); opacity: 0.35; }
+      50% { transform: scale(1.18) translate(15px, -15px); opacity: 0.6; }
+    }
+    @keyframes cardEntrance {
+      0% { opacity: 0; transform: translateY(24px) scale(0.98); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes shimmerSweep {
+      0% { transform: translateX(-120%) skewX(-20deg); }
+      100% { transform: translateX(250%) skewX(-20deg); }
+    }
+
+    .animate-float-slow {
+      animation: floatSlow 4.5s ease-in-out infinite;
+    }
+    .animate-float-reverse {
+      animation: floatReverse 6s ease-in-out infinite;
+    }
+    .animate-aurora {
+      animation: auroraPulse 7s ease-in-out infinite;
+    }
+    .animate-card-entrance {
+      animation: cardEntrance 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .btn-shimmer {
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-shimmer::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 45%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+      transform: translateX(-120%) skewX(-20deg);
+      animation: shimmerSweep 3.2s infinite;
+    }
+
+    /* Print Styling for Laporan Rekomendasi */
+    @media print {
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+      }
+      #login-screen,
+      #sidebar,
+      #mobile-header,
+      .no-print {
+        display: none !important;
+      }
+      #app-shell {
+        display: block !important;
+      }
+      #main-content {
+        margin-left: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+      }
+      .print-card {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1 !important;
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-blue-600 selection:text-white">
+
+  <!-- TOAST NOTIFICATION / MESSAGE BOX (Pengganti alert()) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- MODAL KONFIRMASI / TAMBAH / EDIT APOTEK -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+    <div id="modal-box" class="bg-white rounded-2xl shadow-2xl border border-blue-100 w-full max-w-lg overflow-hidden transform transition-all">
+      <div class="bg-blue-700 text-white px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="building-2" class="w-5 h-5 text-amber-300"></i>
+          <h3 id="modal-title" class="font-bold text-base">Tambah Alternatif Apotek</h3>
+        </div>
+        <button onclick="closeModal()" class="p-1.5 rounded-lg hover:bg-blue-600 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="apotek-form" class="p-6 space-y-4">
+        <input type="hidden" id="edit-index" value="-1" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-blue-950 uppercase mb-1">Kode</label>
+            <input type="text" id="input-kode" required class="w-full px-3 py-2.5 rounded-xl border border-blue-200 bg-blue-50/50 text-sm font-bold text-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="A21" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-blue-950 uppercase mb-1">Nama Apotek (Alternatif)</label>
+            <input type="text" id="input-nama" required class="w-full px-3 py-2.5 rounded-xl border border-blue-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Contoh: Apotek Sehat Pekanbaru" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-blue-950 uppercase mb-2">Skor Penilaian Kriteria (Skala 1 – 5)</label>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="bg-blue-50/70 p-2.5 rounded-xl border border-blue-100">
+              <label class="block text-xs font-semibold text-blue-900 mb-1">C1 Kelengkapan</label>
+              <select id="input-c1" class="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-sm font-semibold">
+                <option value="1">1 - Sangat Kurang</option>
+                <option value="2">2 - Kurang</option>
+                <option value="3">3 - Cukup</option>
+                <option value="4" selected>4 - Lengkap</option>
+                <option value="5">5 - Sangat Lengkap</option>
+              </select>
+            </div>
+            <div class="bg-blue-50/70 p-2.5 rounded-xl border border-blue-100">
+              <label class="block text-xs font-semibold text-blue-900 mb-1">C2 Harga</label>
+              <select id="input-c2" class="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-sm font-semibold">
+                <option value="1">1 - Sangat Mahal</option>
+                <option value="2">2 - Mahal</option>
+                <option value="3">3 - Sedang</option>
+                <option value="4" selected>4 - Terjangkau</option>
+                <option value="5">5 - Sangat Terjangkau</option>
+              </select>
+            </div>
+            <div class="bg-blue-50/70 p-2.5 rounded-xl border border-blue-100">
+              <label class="block text-xs font-semibold text-blue-900 mb-1">C3 Pelayanan</label>
+              <select id="input-c3" class="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-sm font-semibold">
+                <option value="1">1 - Sangat Buruk</option>
+                <option value="2">2 - Buruk</option>
+                <option value="3">3 - Cukup</option>
+                <option value="4" selected>4 - Ramah & Cepat</option>
+                <option value="5">5 - Sangat Informatif</option>
+              </select>
+            </div>
+            <div class="bg-blue-50/70 p-2.5 rounded-xl border border-blue-100">
+              <label class="block text-xs font-semibold text-blue-900 mb-1">C4 Lokasi</label>
+              <select id="input-c4" class="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-sm font-semibold">
+                <option value="1">1 - Sulit Dijangkau</option>
+                <option value="2">2 - Kurang Strategis</option>
+                <option value="3">3 - Cukup Strategis</option>
+                <option value="4" selected>4 - Strategis</option>
+                <option value="5">5 - Sangat Strategis</option>
+              </select>
+            </div>
+            <div class="bg-blue-50/70 p-2.5 rounded-xl border border-blue-100">
+              <label class="block text-xs font-semibold text-blue-900 mb-1">C5 Jam Ops.</label>
+              <select id="input-c5" class="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-sm font-semibold">
+                <option value="1">1 - &lt; 12 Jam</option>
+                <option value="2">2 - 12 Jam</option>
+                <option value="3">3 - 12–16 Jam</option>
+                <option value="4" selected>4 - 16–20 Jam</option>
+                <option value="5">5 - 24 Jam Penuh</option>
+              </select>
+            </div>
+            <div class="bg-blue-50/70 p-2.5 rounded-xl border border-blue-100">
+              <label class="block text-xs font-semibold text-blue-900 mb-1">C6 Fasilitas</label>
+              <select id="input-c6" class="w-full px-2.5 py-1.5 rounded-lg border border-blue-200 bg-white text-sm font-semibold">
+                <option value="1">1 - Kurang Bersih</option>
+                <option value="2">2 - Standar</option>
+                <option value="3">3 - Cukup Nyaman</option>
+                <option value="4" selected>4 - Bersih & Ber-AC</option>
+                <option value="5">5 - Sangat Nyaman</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-semibold hover:bg-slate-50 transition">
+            Batal
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow-sm transition flex items-center gap-2">
+            <i data-lucide="save" class="w-4 h-4"></i>
+            Simpan Data
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. HALAMAN LOGIN                                                      -->
+  <!-- ===================================================================== -->
+  <section id="login-screen" class="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-gradient-to-br from-blue-50 via-sky-50 to-indigo-100 relative overflow-hidden">
+    <!-- Ambient Animated Background Blobs -->
+    <div class="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-blue-300/30 blur-3xl animate-aurora"></div>
+    <div class="pointer-events-none absolute -bottom-28 -right-24 w-[28rem] h-[28rem] rounded-full bg-sky-300/30 blur-3xl animate-aurora" style="animation-delay: 2.5s;"></div>
+
+    <div class="animate-card-entrance w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-blue-100 overflow-hidden grid grid-cols-1 md:grid-cols-12 relative z-10">
+      <!-- Left Brand Panel -->
+      <div class="md:col-span-5 bg-gradient-to-b from-blue-700 via-blue-800 to-indigo-950 text-white p-8 sm:p-10 flex flex-col justify-center relative overflow-hidden">
+        <!-- Animated Aurora & Floating Decorative Medical Crosses -->
+        <div class="absolute -top-12 -left-12 w-44 h-44 rounded-full bg-blue-400/25 blur-2xl animate-aurora"></div>
+        <div class="absolute -bottom-16 -right-12 w-52 h-52 rounded-full bg-sky-400/25 blur-2xl animate-aurora" style="animation-delay: 1.8s;"></div>
+        <div class="pointer-events-none absolute top-7 right-7 text-blue-300/20 animate-float-reverse">
+          <i data-lucide="plus" class="w-12 h-12"></i>
+        </div>
+        <div class="pointer-events-none absolute bottom-8 left-8 text-sky-300/20 animate-float-slow" style="animation-delay: 1.2s;">
+          <i data-lucide="pill" class="w-11 h-11"></i>
+        </div>
+        <div class="pointer-events-none absolute bottom-14 right-10 text-amber-300/20 animate-float-reverse" style="animation-delay: 2s;">
+          <i data-lucide="heart-pulse" class="w-10 h-10"></i>
+        </div>
+
+        <div class="relative z-10">
+          <div class="animate-float-slow inline-flex items-center gap-3 bg-white/15 backdrop-blur-xs border border-white/25 px-4 py-2.5 rounded-2xl mb-6 shadow-lg shadow-blue-950/20">
+            <div class="w-10 h-10 rounded-xl bg-amber-400 text-blue-950 flex items-center justify-center font-black shadow-md transition-transform duration-300 hover:scale-110">
+              <i data-lucide="cross" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <span class="block font-black text-lg tracking-tight leading-none">ApotekPick</span>
+              <span class="text-[11px] text-blue-200 font-medium">Pekanbaru DSS Suite</span>
+            </div>
+          </div>
+
+          <h1 class="text-2xl sm:text-3xl font-extrabold leading-tight uppercase tracking-tight">
+            SISTEM PENDUKUNG KEPUTUSAN PEMILIHAN APOTEK TERBAIK
+          </h1>
+        </div>
+      </div>
+
+      <!-- Right Login Form Panel -->
+      <div class="md:col-span-7 p-8 sm:p-10 flex flex-col justify-center bg-white">
+        <div class="max-w-md mx-auto w-full">
+          <div class="mb-6">
+            <h2 class="text-2xl font-extrabold text-slate-800">Selamat Datang</h2>
+          </div>
+
+          <form id="login-form" class="space-y-4">
+            <div class="group">
+              <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5 transition-colors group-focus-within:text-blue-700">Username</label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-blue-600 transition-transform duration-200 group-focus-within:scale-110">
+                  <i data-lucide="user" class="w-4 h-4"></i>
+                </span>
+                <input type="text" id="login-username" value="admin" class="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 transition-all duration-200" placeholder="Username" />
+              </div>
+            </div>
+
+            <div class="group">
+              <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1.5 transition-colors group-focus-within:text-blue-700">Kata Sandi</label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-blue-600 transition-transform duration-200 group-focus-within:scale-110">
+                  <i data-lucide="lock" class="w-4 h-4"></i>
+                </span>
+                <input type="password" id="login-password" value="••••••••" class="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 transition-all duration-200" placeholder="Kata Sandi" />
+              </div>
+            </div>
+
+            <div class="pt-2 space-y-2.5">
+              <button type="submit" class="btn-shimmer w-full py-3.5 px-5 rounded-xl bg-blue-700 hover:bg-blue-800 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] text-white font-bold text-sm shadow-lg shadow-blue-700/25 transition-all duration-200 flex items-center justify-center gap-2">
+                <i data-lucide="log-in" class="w-4 h-4"></i>
+                Masuk
+              </button>
+              <button type="button" onclick="enterSystem(true)" class="w-full py-3 px-5 rounded-xl bg-sky-50 hover:bg-sky-100 hover:-translate-y-0.5 active:translate-y-0 text-blue-800 border border-blue-200 font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-amber-500 animate-pulse"></i>
+                Mode Demo
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SHELL APLIKASI UTAMA (SIDEBAR + KONTEN DINAMIS)                       -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+    <!-- MOBILE HEADER -->
+    <header id="mobile-header" class="lg:hidden bg-blue-800 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow-md">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-amber-400 text-blue-950 flex items-center justify-center font-black">
+          <i data-lucide="cross" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <span class="font-extrabold text-base tracking-tight block leading-none">ApotekPick</span>
+          <span class="text-[10px] text-blue-200">SPK Apotek Pekanbaru</span>
+        </div>
+      </div>
+      <button onclick="toggleMobileSidebar()" class="p-2 rounded-xl bg-blue-700 hover:bg-blue-600 transition">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+      </button>
+    </header>
+
+    <!-- SIDEBAR OVERLAY (MOBILE) -->
+    <div id="sidebar-overlay" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+
+    <!-- SIDEBAR NAVIGASI -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-72 bg-gradient-to-b from-blue-800 via-blue-900 to-indigo-950 text-white flex flex-col justify-between transition-transform duration-300 -translate-x-full lg:translate-x-0 shadow-xl shrink-0">
+      <div>
+        <!-- Brand Header -->
+        <div class="p-6 border-b border-white/10 flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-amber-400 text-blue-950 flex items-center justify-center shadow-lg">
+              <i data-lucide="cross" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <h1 class="font-black text-xl tracking-tight leading-none">ApotekPick</h1>
+              <p class="text-xs text-blue-200 mt-1">SPK Apotek Pekanbaru</p>
+            </div>
+          </div>
+          <button onclick="toggleMobileSidebar()" class="lg:hidden p-1.5 rounded-lg hover:bg-white/10">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Navigation Links -->
+        <nav class="p-4 space-y-1.5" id="sidebar-nav">
+          <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition text-left bg-white text-blue-950 shadow-md">
+            <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+            <span>Dashboard</span>
+          </button>
+
+          <button onclick="switchTab('data-apotek')" data-tab="data-apotek" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition text-left text-blue-100 hover:bg-white/10">
+            <i data-lucide="database" class="w-4 h-4 shrink-0"></i>
+            <span>Data Apotek (20 Alt)</span>
+          </button>
+
+          <button onclick="switchTab('kriteria')" data-tab="kriteria" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition text-left text-blue-100 hover:bg-white/10">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 shrink-0"></i>
+            <span>Kriteria Penilaian</span>
+          </button>
+
+          <button onclick="switchTab('perhitungan')" data-tab="perhitungan" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition text-left text-blue-100 hover:bg-white/10">
+            <i data-lucide="calculator" class="w-4 h-4 shrink-0"></i>
+            <span>Perhitungan Bayes &amp; MPE</span>
+          </button>
+
+          <button onclick="switchTab('ahp')" data-tab="ahp" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition text-left text-blue-100 hover:bg-white/10">
+            <i data-lucide="network" class="w-4 h-4 shrink-0"></i>
+            <span>Analisis AHP (Top 5)</span>
+          </button>
+
+          <button onclick="switchTab('asisten-ai')" data-tab="asisten-ai" class="nav-btn w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition text-left text-blue-100 hover:bg-white/10">
+            <span class="flex items-center gap-3">
+              <i data-lucide="sparkles" class="w-4 h-4 shrink-0 text-amber-300"></i>
+              <span>Asisten AI</span>
+            </span>
+            <span class="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-amber-400 text-blue-950">AI</span>
+          </button>
+
+          <button onclick="switchTab('laporan')" data-tab="laporan" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition text-left text-blue-100 hover:bg-white/10">
+            <i data-lucide="award" class="w-4 h-4 shrink-0"></i>
+            <span>Laporan Rekomendasi</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Footer Info & Logout -->
+      <div class="p-4 border-t border-white/10 space-y-3">
+        <div class="bg-blue-950/60 rounded-2xl p-3.5 border border-blue-700/40 text-xs">
+          <div class="flex items-center gap-2 text-amber-300 font-bold mb-1">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+            <span>Layanan Kefarmasian</span>
+          </div>
+          <p class="text-blue-200 leading-snug">Sistem Pendukung Keputusan Pemilihan Apotek Terbaik Kota Pekanbaru</p>
+        </div>
+
+        <button onclick="logoutSystem()" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-400/20 text-xs font-bold transition">
+          <i data-lucide="log-out" class="w-4 h-4"></i>
+          <span>Keluar ke Halaman Login</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT WORKSPACE -->
+    <main id="main-content" class="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+
+      <!-- TOP BAR CONTEXT -->
+      <div class="no-print bg-white rounded-2xl p-4 sm:px-6 border border-blue-100 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2 text-xs font-bold text-blue-600 uppercase tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-sky-500 animate-pulse"></span>
+            <span>Sistem Pendukung Keputusan • Kota Pekanbaru</span>
+          </div>
+          <h2 id="page-heading" class="text-xl sm:text-2xl font-extrabold text-slate-800 mt-0.5">Dashboard Ringkasan SPK</h2>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="resetDefaultData()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition flex items-center gap-1.5" title="Kembalikan data & bobot default">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            <span>Reset Data</span>
+          </button>
+          <button onclick="switchTab('asisten-ai')" class="px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-300"></i>
+            <span>Tanya Asisten AI</span>
+          </button>
+          <button onclick="switchTab('laporan')" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+            <i data-lucide="trophy" class="w-3.5 h-3.5"></i>
+            <span>Lihat Juara #1</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- TAB 1: DASHBOARD                                                  -->
+      <!-- ================================================================= -->
+      <div id="tab-dashboard" class="tab-panel space-y-6">
+        <!-- 4 Kartu Statistik Utama -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs flex items-start justify-between">
+            <div>
+              <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Alternatif Apotek</p>
+              <p id="stat-total-apotek" class="text-3xl font-black text-blue-800 mt-1">20</p>
+              <p class="text-xs text-slate-500 mt-1">Tersebar di Kota Pekanbaru</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center border border-blue-100">
+              <i data-lucide="store" class="w-6 h-6"></i>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs flex items-start justify-between">
+            <div>
+              <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Kriteria Penilaian</p>
+              <p class="text-3xl font-black text-blue-800 mt-1">6</p>
+              <p class="text-xs text-slate-500 mt-1">Total Bobot Ternormalisasi <span id="stat-total-bobot" class="font-bold text-blue-700">1,00</span></p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-sky-50 text-sky-700 flex items-center justify-center border border-sky-100">
+              <i data-lucide="list-checks" class="w-6 h-6"></i>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs flex items-start justify-between">
+            <div>
+              <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Metode Komparasi</p>
+              <p class="text-3xl font-black text-blue-800 mt-1">3</p>
+              <p class="text-xs text-slate-500 mt-1">Bayes, MPE &amp; AHP (CR 0,0251)</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-700 flex items-center justify-center border border-indigo-100">
+              <i data-lucide="cpu" class="w-6 h-6"></i>
+            </div>
+          </div>
+
+          <div class="bg-gradient-to-br from-amber-50 to-amber-100/70 rounded-2xl p-5 border border-amber-300 shadow-xs flex items-start justify-between">
+            <div>
+              <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold uppercase mb-1">
+                <i data-lucide="crown" class="w-3 h-3"></i> Rekomendasi #1
+              </div>
+              <p id="stat-winner-name" class="text-base font-black text-blue-950 leading-snug">Apotek Kimia Farma Sudirman (A01)</p>
+              <p id="stat-winner-score" class="text-xs font-bold text-amber-800 mt-1">Bayes: 4,750 • MPE: 7,8476</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-amber-400 text-blue-950 flex items-center justify-center shrink-0 shadow-xs">
+              <i data-lucide="trophy" class="w-6 h-6"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Grafik Batang Interaktif & Ringkasan Peringkat Top 5 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Interactive Bar Chart -->
+          <div class="lg:col-span-8 bg-white rounded-2xl p-6 border border-blue-100 shadow-xs">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+              <div>
+                <h3 class="font-extrabold text-slate-800 text-base">Grafik Perbandingan Skor Akhir (20 Apotek)</h3>
+                <p class="text-xs text-slate-500">Visualisasi skor metode Bayes (skala 3.0–5.0) dan MPE (skala 7.2–8.0) secara real-time</p>
+              </div>
+              <div class="inline-flex rounded-xl bg-blue-50 p-1 border border-blue-100 self-start">
+                <button onclick="setChartMode('bayes')" id="btn-chart-bayes" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-700 text-white shadow-xs transition">
+                  Metode Bayes
+                </button>
+                <button onclick="setChartMode('mpe')" id="btn-chart-mpe" class="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-800 hover:bg-blue-100 transition">
+                  Metode MPE
+                </button>
+              </div>
+            </div>
+
+            <!-- Chart Container -->
+            <div class="w-full h-64 relative">
+              <canvas id="dashboard-chart-canvas"></canvas>
+            </div>
+            <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <div class="flex items-center gap-4">
+                <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-amber-500 inline-block"></span> Peringkat 1 Terbaik</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-blue-600 inline-block"></span> Top 5 (Kandidat AHP)</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-xs bg-blue-950/85 inline-block"></span> Alternatif Lainnya</span>
+              </div>
+              <span class="font-semibold text-blue-800">Arahkan kursor / ketuk batang untuk detail skor</span>
+            </div>
+          </div>
+
+          <!-- Top 5 Leaderboard -->
+          <div class="lg:col-span-4 bg-white rounded-2xl p-6 border border-blue-100 shadow-xs flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="font-extrabold text-slate-800 text-base">5 Apotek Teratas</h3>
+                  <p class="text-xs text-slate-500">Kandidat terpilih untuk tahap AHP</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">Top 5</span>
+              </div>
+              <div id="dashboard-top5-list" class="space-y-2.5"></div>
+            </div>
+
+            <button onclick="switchTab('perhitungan')" class="mt-5 w-full py-2.5 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition flex items-center justify-center gap-2">
+              <span>Lihat Tabel Lengkap 20 Apotek</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Latar Belakang & Alur Metodologi -->
+        <div class="bg-white rounded-2xl p-6 border border-blue-100 shadow-xs">
+          <h3 class="font-extrabold text-slate-800 text-base mb-3 flex items-center gap-2">
+            <i data-lucide="book-open" class="w-5 h-5 text-blue-600"></i>
+            Ringkasan Studi Kasus &amp; Metodologi SPK
+          </h3>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-slate-600 leading-relaxed">
+            <div class="p-4 rounded-xl bg-blue-50/60 border border-blue-100">
+              <h4 class="font-bold text-blue-950 mb-1">1. Konteks Wilayah Pekanbaru</h4>
+              <p class="text-xs leading-relaxed">Mencakup koridor strategis Jl. Jenderal Sudirman, H.R. Soebrantas (Panam), Harapan Raya, Arifin Ahmad, hingga Rumbai untuk menilai kualitas layanan kefarmasian secara multi-kriteria.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-blue-50/60 border border-blue-100">
+              <h4 class="font-bold text-blue-950 mb-1">2. Penyaringan Bayes &amp; MPE</h4>
+              <p class="text-xs leading-relaxed">Sebanyak 20 apotek dievaluasi pada 6 kriteria (skala 1–5). Bayes menghitung nilai harapan aditif, sedangkan MPE menggunakan eksponensial bobot untuk memecah nilai kembar (<em>tie</em>).</p>
+            </div>
+            <div class="p-4 rounded-xl bg-blue-50/60 border border-blue-100">
+              <h4 class="font-bold text-blue-950 mb-1">3. Validasi Akhir dengan AHP</h4>
+              <p class="text-xs leading-relaxed">Lima apotek teratas dianalisis kembali menggunakan matriks perbandingan berpasangan AHP dengan rasio konsistensi <strong>CR = 0,0251 (&le; 0,10)</strong> untuk memastikan keputusan valid.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- TAB 2: DATA APOTEK (MATRIKS KEPUTUSAN 20 ALTERNATIF)              -->
+      <!-- ================================================================= -->
+      <div id="tab-data-apotek" class="tab-panel hidden space-y-6">
+        <div class="bg-white rounded-2xl p-6 border border-blue-100 shadow-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+            <div>
+              <h3 class="font-extrabold text-slate-800 text-base">Matriks Keputusan Alternatif Apotek (Skala 1–5)</h3>
+              <p class="text-xs text-slate-500">Ubah skor kriteria langsung pada tabel di bawah atau tambahkan alternatif apotek baru di Pekanbaru</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="search-apotek" oninput="renderDataApotekTable()" placeholder="Cari kode / nama apotek..." class="pl-9 pr-3 py-2 rounded-xl border border-blue-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <button onclick="openAddModal()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Tambah Apotek</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-blue-100">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-blue-800 text-white">
+                  <th class="py-3 px-3.5 font-bold">Kode</th>
+                  <th class="py-3 px-3.5 font-bold">Nama Apotek (Alternatif)</th>
+                  <th class="py-3 px-2 font-bold text-center" title="Kelengkapan Obat">C1</th>
+                  <th class="py-3 px-2 font-bold text-center" title="Keterjangkauan Harga">C2</th>
+                  <th class="py-3 px-2 font-bold text-center" title="Pelayanan Apoteker">C3</th>
+                  <th class="py-3 px-2 font-bold text-center" title="Lokasi & Aksesibilitas">C4</th>
+                  <th class="py-3 px-2 font-bold text-center" title="Jam Operasional">C5</th>
+                  <th class="py-3 px-2 font-bold text-center" title="Fasilitas & Kebersihan">C6</th>
+                  <th class="py-3 px-3.5 font-bold text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-data-apotek" class="divide-y divide-blue-50"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- TAB 3: KRITERIA PENILAIAN & PEMBOBOTAN                            -->
+      <!-- ================================================================= -->
+      <div id="tab-kriteria" class="tab-panel hidden space-y-6">
+        <div class="bg-white rounded-2xl p-6 border border-blue-100 shadow-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+            <div>
+              <h3 class="font-extrabold text-slate-800 text-base">Kriteria Penilaian &amp; Pembobotan</h3>
+              <p class="text-xs text-slate-500">Sesuaikan bobot kepentingan kriteria (total bobot ternormalisasi harus bernilai 1,00)</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div id="weight-status-badge" class="px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-blue-900 text-xs font-extrabold flex items-center gap-1.5">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span>Total Bobot: 1,00 (Valid)</span>
+              </div>
+              <button onclick="normalizeWeights()" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition flex items-center gap-1.5">
+                <i data-lucide="scale" class="w-4 h-4"></i>
+                <span>Normalisasi Otomatis</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-blue-100">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-blue-800 text-white">
+                  <th class="py-3 px-4 font-bold">Kode</th>
+                  <th class="py-3 px-4 font-bold">Nama Kriteria</th>
+                  <th class="py-3 px-4 font-bold">Indikator &amp; Skala Penilaian (1–5)</th>
+                  <th class="py-3 px-4 font-bold text-center">Bobot (W<sub>j</sub>)</th>
+                  <th class="py-3 px-4 font-bold text-right">Persentase</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-kriteria" class="divide-y divide-blue-50"></tbody>
+              <tfoot>
+                <tr class="bg-blue-50/80 font-extrabold text-blue-950 border-t-2 border-blue-200">
+                  <td colspan="3" class="py-3 px-4 text-right uppercase">Total Bobot Kriteria</td>
+                  <td id="tfoot-total-weight" class="py-3 px-4 text-center font-mono">1,00</td>
+                  <td id="tfoot-total-percent" class="py-3 px-4 text-right">100%</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- TAB 4: PERHITUNGAN METODE BAYES & MPE                             -->
+      <!-- ================================================================= -->
+      <div id="tab-perhitungan" class="tab-panel hidden space-y-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs">
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-extrabold mb-2">Formulasi Nilai Harapan</span>
+            <h4 class="font-extrabold text-slate-800 text-sm">Metode Bayes (Aditif Terbobot)</h4>
+            <p class="font-mono text-xs bg-blue-50/70 border border-blue-100 rounded-xl px-3.5 py-2.5 mt-2 text-blue-950 font-bold">
+              Total Nilai<sub>i</sub> = &Sigma; (X<sub>ij</sub> &times; W<sub>j</sub>)
+            </p>
+          </div>
+          <div class="bg-white rounded-2xl p-5 border border-blue-100 shadow-xs">
+            <span class="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-extrabold mb-2">Formulasi Pemecah Nilai Kembar</span>
+            <h4 class="font-extrabold text-slate-800 text-sm">Metode Perbandingan Eksponensial (MPE)</h4>
+            <p class="font-mono text-xs bg-amber-50/60 border border-amber-200 rounded-xl px-3.5 py-2.5 mt-2 text-amber-950 font-bold">
+              Total Nilai<sub>i</sub> = &Sigma; (X<sub>ij</sub><sup>W<sub>j</sub></sup>)
+            </p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-6 border border-blue-100 shadow-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+            <div>
+              <h3 class="font-extrabold text-slate-800 text-base">Hasil Komputasi &amp; Pemeringkatan (20 Alternatif)</h3>
+              <p class="text-xs text-slate-500">Pilih tampilan rekapitulasi perbandingan atau rincian langkah perhitungan tiap metode</p>
+            </div>
+            <div class="inline-flex rounded-xl bg-blue-50 p-1 border border-blue-100 self-start">
+              <button onclick="setCalcSubTab('rekap')" id="subtab-rekap" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-700 text-white shadow-xs transition">
+                Rekapitulasi Bayes vs MPE
+              </button>
+              <button onclick="setCalcSubTab('bayes')" id="subtab-bayes" class="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-800 hover:bg-blue-100 transition">
+                Rincian Bayes
+              </button>
+              <button onclick="setCalcSubTab('mpe')" id="subtab-mpe" class="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-800 hover:bg-blue-100 transition">
+                Rincian MPE
+              </button>
+            </div>
+          </div>
+
+          <div id="calc-table-wrapper" class="overflow-x-auto rounded-xl border border-blue-100"></div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- TAB 5: ANALISIS AHP (TOP 5 KANDIDAT TERBAIK)                      -->
+      <!-- ================================================================= -->
+      <div id="tab-ahp" class="tab-panel hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-6 bg-white rounded-2xl p-6 border border-blue-100 shadow-xs">
+            <h3 class="font-extrabold text-slate-800 text-base mb-1">Matriks Perbandingan Berpasangan Kriteria</h3>
+            <p class="text-xs text-slate-500 mb-4">Skala Saaty (1–9) &amp; Bobot Eigen Konvergen Kriteria</p>
+            <div class="overflow-x-auto rounded-xl border border-blue-100">
+              <table class="w-full text-center border-collapse text-xs">
+                <thead>
+                  <tr class="bg-blue-800 text-white">
+                    <th class="py-2.5 px-2 text-left">Kriteria</th>
+                    <th class="py-2.5 px-2">C1</th>
+                    <th class="py-2.5 px-2">C2</th>
+                    <th class="py-2.5 px-2">C3</th>
+                    <th class="py-2.5 px-2">C4</th>
+                    <th class="py-2.5 px-2">C5</th>
+                    <th class="py-2.5 px-2">C6</th>
+                    <th class="py-2.5 px-2 bg-blue-950">Eigen AHP</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-blue-50 font-mono">
+                  <tr><td class="py-2 px-2 text-left font-sans font-bold text-blue-950">C1 Kelengkapan</td><td>1</td><td>2</td><td>3</td><td>5</td><td>5</td><td>7</td><td class="font-bold text-blue-800 bg-blue-50/70">0,3959</td></tr>
+                  <tr><td class="py-2 px-2 text-left font-sans font-bold text-blue-950">C2 Harga</td><td>1/2</td><td>1</td><td>2</td><td>3</td><td>3</td><td>5</td><td class="font-bold text-blue-800 bg-blue-50/70">0,2340</td></tr>
+                  <tr><td class="py-2 px-2 text-left font-sans font-bold text-blue-950">C3 Pelayanan</td><td>1/3</td><td>1/2</td><td>1</td><td>3</td><td>3</td><td>5</td><td class="font-bold text-blue-800 bg-blue-50/70">0,1757</td></tr>
+                  <tr><td class="py-2 px-2 text-left font-sans font-bold text-blue-950">C4 Lokasi</td><td>1/5</td><td>1/3</td><td>1/3</td><td>1</td><td>1</td><td>3</td><td class="font-bold text-blue-800 bg-blue-50/70">0,0787</td></tr>
+                  <tr><td class="py-2 px-2 text-left font-sans font-bold text-blue-950">C5 Jam Ops.</td><td>1/5</td><td>1/3</td><td>1/3</td><td>1</td><td>1</td><td>3</td><td class="font-bold text-blue-800 bg-blue-50/70">0,0787</td></tr>
+                  <tr><td class="py-2 px-2 text-left font-sans font-bold text-blue-950">C6 Fasilitas</td><td>1/7</td><td>1/5</td><td>1/5</td><td>1/3</td><td>1/3</td><td>1</td><td class="font-bold text-blue-800 bg-blue-50/70">0,0370</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="mt-4 p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+              <span><strong>&lambda;<sub>maks</sub></strong> = 6,1557 &bull; <strong>CI</strong> = 0,0311 &bull; <strong>IR</strong> = 1,24</span>
+              <span class="px-2.5 py-1 rounded-full bg-blue-700 text-white font-extrabold">CR = 0,0251 (&le; 0,10 Konsisten)</span>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 bg-white rounded-2xl p-6 border border-blue-100 shadow-xs">
+            <h3 class="font-extrabold text-slate-800 text-base mb-1">Sintesis Bobot Prioritas Global AHP (Top 5)</h3>
+            <p class="text-xs text-slate-500 mb-4">Hasil perkalian matriks eigen alternatif pada tiap kriteria dengan bobot eigen kriteria</p>
+            <div class="overflow-x-auto rounded-xl border border-blue-100">
+              <table class="w-full text-right border-collapse text-xs">
+                <thead>
+                  <tr class="bg-blue-800 text-white">
+                    <th class="py-2.5 px-2.5 text-left">Alternatif</th>
+                    <th class="py-2.5 px-1.5">C1</th>
+                    <th class="py-2.5 px-1.5">C2</th>
+                    <th class="py-2.5 px-1.5">C3</th>
+                    <th class="py-2.5 px-1.5">C4</th>
+                    <th class="py-2.5 px-1.5">C5</th>
+                    <th class="py-2.5 px-1.5">C6</th>
+                    <th class="py-2.5 px-2.5 bg-blue-950">Global</th>
+                    <th class="py-2.5 px-2 text-center bg-blue-950">Rk</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-blue-50 font-mono">
+                  <tr class="bg-amber-50/90 font-bold text-amber-950">
+                    <td class="py-2.5 px-2.5 text-left font-sans">A01 Kimia Farma Sudirman</td>
+                    <td class="px-1.5">0,2000</td><td class="px-1.5">0,1667</td><td class="px-1.5">0,2857</td><td class="px-1.5">0,2500</td><td class="px-1.5">0,2500</td><td class="px-1.5">0,3491</td>
+                    <td class="px-2.5 font-extrabold">0,2207</td><td class="px-2 text-center font-sans">1</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-2.5 text-left font-sans font-semibold">A12 K-24 Subrantas</td>
+                    <td class="px-1.5">0,2000</td><td class="px-1.5">0,1667</td><td class="px-1.5">0,2857</td><td class="px-1.5">0,2500</td><td class="px-1.5">0,2500</td><td class="px-1.5">0,1843</td>
+                    <td class="px-2.5 font-bold text-blue-950">0,2145</td><td class="px-2 text-center font-sans font-bold">2</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-2.5 text-left font-sans font-semibold">A05 Roxy Panam</td>
+                    <td class="px-1.5">0,2000</td><td class="px-1.5">0,3333</td><td class="px-1.5">0,1429</td><td class="px-1.5">0,1250</td><td class="px-1.5">0,1250</td><td class="px-1.5">0,0980</td>
+                    <td class="px-2.5 font-bold text-blue-950">0,2056</td><td class="px-2 text-center font-sans font-bold">3</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-2.5 text-left font-sans font-semibold">A11 Kimia Farma A. Yani</td>
+                    <td class="px-1.5">0,2000</td><td class="px-1.5">0,1667</td><td class="px-1.5">0,1429</td><td class="px-1.5">0,2500</td><td class="px-1.5">0,1250</td><td class="px-1.5">0,1843</td>
+                    <td class="px-2.5 font-bold text-blue-950">0,1796</td><td class="px-2 text-center font-sans font-bold">4</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 px-2.5 text-left font-sans font-semibold">A02 K-24 Harapan Raya</td>
+                    <td class="px-1.5">0,2000</td><td class="px-1.5">0,1667</td><td class="px-1.5">0,1429</td><td class="px-1.5">0,1250</td><td class="px-1.5">0,2500</td><td class="px-1.5">0,1843</td>
+                    <td class="px-2.5 font-bold text-blue-950">0,1796</td><td class="px-2 text-center font-sans font-bold">4</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- TAB 6: ASISTEN AI APOTEKPICK (KONSULTASI & ANALISIS CERDAS)       -->
+      <!-- ================================================================= -->
+      <div id="tab-asisten-ai" class="tab-panel hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Chat Konsultasi Rekomendasi Apotek -->
+          <div class="lg:col-span-7 bg-white rounded-2xl border border-blue-100 shadow-xs flex flex-col h-[560px] overflow-hidden">
+            <div class="p-4 sm:px-6 bg-gradient-to-r from-blue-800 to-blue-700 text-white flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-400 text-blue-950 flex items-center justify-center shadow-xs">
+                  <i data-lucide="bot" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h3 class="font-extrabold text-sm sm:text-base leading-tight">Asisten AI ApotekPick</h3>
+                  <p class="text-[11px] text-blue-100">Konsultasi cerdas berbasis data skor real-time 20 apotek Pekanbaru</p>
+                </div>
+              </div>
+              <button onclick="clearAiChat()" class="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold transition">
+                Reset Chat
+              </button>
+            </div>
+
+            <!-- Chat Messages -->
+            <div id="ai-chat-messages" class="flex-1 p-4 sm:p-5 overflow-y-auto space-y-3.5 bg-blue-50/30">
+              <div class="flex items-start gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i>
+                </div>
+                <div class="bg-white border border-blue-100 rounded-2xl rounded-tl-none p-3.5 text-xs sm:text-sm text-slate-700 shadow-2xs max-w-[88%] leading-relaxed">
+                  Halo! Saya <strong>Asisten AI ApotekPick</strong>. Saya terhubung langsung dengan matriks penilaian, bobot kriteria, skor <strong>Bayes</strong>, <strong>MPE</strong>, dan <strong>AHP</strong> terkini. Silakan tanyakan rekomendasi apotek sesuai kebutuhan Anda!
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Prompts -->
+            <div class="px-4 py-2 bg-white border-t border-blue-50 flex items-center gap-1.5 overflow-x-auto">
+              <span class="text-[10px] font-bold text-slate-400 uppercase shrink-0">Saran:</span>
+              <button type="button" onclick="sendQuickPrompt('Apotek mana yang buka 24 jam di daerah Panam dengan harga terjangkau?')" class="shrink-0 px-2.5 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-semibold transition">
+                24 jam di Panam &amp; murah?
+              </button>
+              <button type="button" onclick="sendQuickPrompt('Bandingkan Apotek Kimia Farma Sudirman dan K-24 Subrantas')" class="shrink-0 px-2.5 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-semibold transition">
+                Bandingkan A01 vs A12
+              </button>
+              <button type="button" onclick="sendQuickPrompt('Rekomendasi apotek dengan pelayanan apoteker terbaik di Pekanbaru')" class="shrink-0 px-2.5 py-1 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-semibold transition">
+                Pelayanan apoteker terbaik
+              </button>
+            </div>
+
+            <!-- Input Chat -->
+            <form id="ai-chat-form" class="p-3 sm:p-4 bg-white border-t border-blue-100 flex items-center gap-2">
+              <input type="text" id="ai-chat-input" required placeholder="Tulis pertanyaan Anda seputar apotek di Pekanbaru..." class="flex-1 px-4 py-2.5 rounded-xl border border-blue-200 bg-slate-50 focus:bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-600" />
+              <button type="submit" id="ai-chat-submit" class="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs sm:text-sm font-bold shadow-xs transition flex items-center gap-1.5 shrink-0">
+                <span>Kirim</span>
+                <i data-lucide="send" class="w-4 h-4"></i>
+              </button>
+            </form>
+          </div>
+
+          <!-- Generator Ringkasan Eksekutif AI Otomatis -->
+          <div class="lg:col-span-5 bg-white rounded-2xl p-6 border border-blue-100 shadow-xs flex flex-col justify-between space-y-4">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-extrabold">
+                  <i data-lucide="wand-2" class="w-3.5 h-3.5"></i> Analisis Otomatis
+                </span>
+                <span class="text-[11px] font-semibold text-blue-700">Sinkron Real-Time</span>
+              </div>
+              <h3 class="font-extrabold text-slate-800 text-base">Generator Ringkasan Eksekutif AI</h3>
+              <p class="text-xs text-slate-500 mt-1">
+                Hasilkan narasi analisis mendalam mengenai juara peringkat saat ini, sensitivitas Bayes vs MPE, dan dampak perubahan bobot kriteria.
+              </p>
+
+              <button onclick="generateExecutiveSummary('ai-summary-output')" class="mt-4 w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-800 hover:to-indigo-800 text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center justify-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i>
+                <span>Buat Ringkasan Eksekutif AI Sekarang</span>
+              </button>
+
+              <div id="ai-summary-output" class="mt-4 p-4 rounded-xl bg-blue-50/70 border border-blue-100 text-xs text-slate-700 leading-relaxed max-h-[340px] overflow-y-auto space-y-2">
+                <p class="text-slate-500 italic">Klik tombol di atas untuk menghasilkan analisis eksekutif otomatis berdasarkan data apotek dan bobot kriteria yang aktif saat ini.</p>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Status Data: <strong id="ai-data-sync-status" class="text-blue-700">20 Apotek • Bobot 1,00</strong></span>
+              <button onclick="switchTab('laporan')" class="text-blue-700 font-bold hover:underline">Buka Laporan &rarr;</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- TAB 7: LAPORAN REKOMENDASI (PODIUM JUARA & CETAK LAPORAN)         -->
+      <!-- ================================================================= -->
+      <div id="tab-laporan" class="tab-panel hidden space-y-6">
+        <div class="print-card bg-white rounded-2xl p-6 sm:p-8 border border-blue-100 shadow-xs">
+          <!-- Report Header -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-blue-100">
+            <div>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-xs font-extrabold uppercase">
+                <i data-lucide="file-badge" class="w-3.5 h-3.5"></i> Laporan Akhir Keputusan
+              </span>
+              <h3 class="text-xl sm:text-2xl font-black text-slate-900 mt-2">Rekomendasi Apotek Terbaik Kota Pekanbaru</h3>
+              <p class="text-xs text-slate-500 mt-0.5">Integrasi Metode Bayes, Metode Perbandingan Eksponensial (MPE), dan Analytic Hierarchy Process (AHP)</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 no-print">
+              <button onclick="generateExecutiveSummary('report-ai-summary')" class="px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition flex items-center justify-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                <span>Ringkasan AI</span>
+              </button>
+              <button onclick="showPrintHint()" class="px-5 py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-md transition flex items-center justify-center gap-2">
+                <i data-lucide="printer" class="w-4 h-4"></i>
+                <span>Cetak Laporan</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Podium Juara 1, 2, 3 -->
+          <div class="mt-6">
+            <h4 class="text-sm font-extrabold text-blue-950 uppercase tracking-wider mb-4 text-center">Podium 3 Rekomendasi Apotek Terbaik</h4>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+              <!-- Juara 2 -->
+              <div class="order-2 md:order-1 bg-gradient-to-b from-slate-50 to-blue-50/60 rounded-2xl p-5 border-2 border-blue-200 text-center">
+                <div class="w-12 h-12 rounded-full bg-slate-200 text-slate-700 font-black text-lg flex items-center justify-center mx-auto mb-3 border-2 border-white shadow-xs">
+                  2
+                </div>
+                <span class="inline-block px-2.5 py-0.5 rounded-full bg-blue-700 text-white text-[10px] font-bold uppercase mb-1">Peringkat Kedua</span>
+                <h5 id="podium-2-name" class="font-extrabold text-base text-slate-900">Apotek K-24 Subrantas (A12)</h5>
+                <div class="mt-3 pt-3 border-t border-blue-100 text-xs space-y-1 text-slate-600">
+                  <p>Skor Bayes: <strong id="podium-2-bayes" class="text-blue-950">4,700</strong></p>
+                  <p>Skor MPE: <strong id="podium-2-mpe" class="text-blue-950">7,8356</strong></p>
+                  <p>Bobot Global AHP: <strong class="text-blue-950">0,2145</strong></p>
+                </div>
+              </div>
+
+              <!-- Juara 1 -->
+              <div class="order-1 md:order-2 bg-gradient-to-b from-amber-50 via-amber-100/70 to-amber-50 rounded-2xl p-6 border-2 border-amber-400 text-center shadow-md relative">
+                <div class="w-14 h-14 rounded-full bg-amber-400 text-blue-950 font-black text-xl flex items-center justify-center mx-auto mb-3 border-4 border-white shadow-md">
+                  <i data-lucide="trophy" class="w-7 h-7"></i>
+                </div>
+                <span class="inline-block px-3 py-1 rounded-full bg-amber-500 text-white text-[11px] font-black uppercase mb-1.5">Rekomendasi Terbaik #1</span>
+                <h5 id="podium-1-name" class="font-black text-lg text-blue-950 leading-snug">Apotek Kimia Farma Sudirman (A01)</h5>
+                <div class="mt-3 pt-3 border-t border-amber-200 text-xs space-y-1 text-amber-950">
+                  <p>Skor Bayes: <strong id="podium-1-bayes" class="text-base">4,750</strong></p>
+                  <p>Skor MPE: <strong id="podium-1-mpe" class="text-base">7,8476</strong></p>
+                  <p>Bobot Global AHP: <strong class="text-base">0,2207</strong></p>
+                </div>
+              </div>
+
+              <!-- Juara 3 -->
+              <div class="order-3 bg-gradient-to-b from-sky-50/60 to-blue-50/50 rounded-2xl p-5 border-2 border-blue-200 text-center">
+                <div class="w-12 h-12 rounded-full bg-amber-200/80 text-amber-900 font-black text-lg flex items-center justify-center mx-auto mb-3 border-2 border-white shadow-xs">
+                  3
+                </div>
+                <span class="inline-block px-2.5 py-0.5 rounded-full bg-blue-700 text-white text-[10px] font-bold uppercase mb-1">Peringkat Ketiga</span>
+                <h5 id="podium-3-name" class="font-extrabold text-base text-slate-900">Apotek Roxy Panam (A05)</h5>
+                <div class="mt-3 pt-3 border-t border-blue-100 text-xs space-y-1 text-slate-600">
+                  <p>Skor Bayes: <strong id="podium-3-bayes" class="text-blue-950">4,500</strong></p>
+                  <p>Skor MPE: <strong id="podium-3-mpe" class="text-blue-950">7,7894</strong></p>
+                  <p>Bobot Global AHP: <strong class="text-blue-950">0,2056</strong></p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kesimpulan Komparatif -->
+          <div class="mt-8 bg-blue-50/70 rounded-2xl p-5 border border-blue-100 space-y-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
+            <h4 class="font-extrabold text-blue-950 text-base flex items-center gap-2">
+              <i data-lucide="file-check-2" class="w-5 h-5 text-blue-700"></i>
+              Kesimpulan Analisis Komparatif (Bayes, MPE &amp; AHP)
+            </h4>
+            <div id="report-ai-summary" class="space-y-2.5">
+              <p>
+                1. <strong>Konsistensi Rekomendasi Utama:</strong> Berdasarkan evaluasi terhadap 20 alternatif apotek di Kota Pekanbaru dengan 6 kriteria penilaian, <strong>Apotek Kimia Farma Sudirman (A01)</strong> menempati peringkat pertama secara konsisten pada seluruh metode (Skor Bayes <strong>4,750</strong>; Skor MPE <strong>7,8476</strong>; Bobot Global AHP <strong>0,2207</strong>), diikuti oleh <strong>Apotek K-24 Subrantas (A12)</strong> di peringkat kedua dan <strong>Apotek Roxy Panam (A05)</strong> di peringkat ketiga.
+              </p>
+              <p>
+                2. <strong>Keunggulan Integrasi Multi-Metode:</strong> Kombinasi Metode Bayes dan MPE memberikan penyaringan awal yang objektif sekaligus memanfaatkan sensitivitas eksponensial MPE untuk membedakan peringkat pada alternatif yang memiliki skor aditif berdekatan, sementara AHP memvalidasi bobot prioritas akhir dengan rasio konsistensi <strong>CR = 0,0251 (&le; 0,10)</strong>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT LOGIC & DATASET LENGKAP DARI LAPORAN                       -->
+  <!-- ===================================================================== -->
+  <script>
+    // Dataset awal kriteria sesuai BAB II Tabel 2.1
+    const DEFAULT_CRITERIA = [
+      { code: 'C1', name: 'Kelengkapan Obat', desc: '1=Sangat Tidak Lengkap, 5=Sangat Lengkap (resep, generik, paten, alkes)', weight: 0.30 },
+      { code: 'C2', name: 'Keterjangkauan Harga', desc: '1=Sangat Mahal, 5=Sangat Terjangkau dan kompetitif', weight: 0.25 },
+      { code: 'C3', name: 'Pelayanan Apoteker', desc: '1=Sangat Buruk, 5=Sangat Ramah, cepat, dan informatif', weight: 0.20 },
+      { code: 'C4', name: 'Lokasi & Aksesibilitas', desc: '1=Sulit Dijangkau, 5=Sangat Strategis di jalan utama & parkir luas', weight: 0.10 },
+      { code: 'C5', name: 'Jam Operasional', desc: '1=<12 Jam, 3=12–16 Jam, 4=16–20 Jam, 5=Buka 24 Jam penuh', weight: 0.10 },
+      { code: 'C6', name: 'Fasilitas & Kebersihan', desc: '1=Kurang Bersih, 5=Sangat Bersih, ber-AC, ruang tunggu nyaman', weight: 0.05 }
+    ];
+
+    // Dataset awal 20 Alternatif Apotek sesuai BAB II Tabel 2.2
+    const DEFAULT_APOTEK = [
+      { code: 'A01', name: 'Apotek Kimia Farma Sudirman', scores: [5, 4, 5, 5, 5, 5] },
+      { code: 'A02', name: 'Apotek K-24 Harapan Raya', scores: [5, 4, 4, 4, 5, 4] },
+      { code: 'A03', name: 'Apotek Century Mall SKA', scores: [4, 3, 5, 5, 3, 5] },
+      { code: 'A04', name: 'Apotek Guardian Living World', scores: [4, 3, 4, 5, 3, 5] },
+      { code: 'A05', name: 'Apotek Roxy Panam', scores: [5, 5, 4, 4, 4, 3] },
+      { code: 'A06', name: 'Apotek Sumber Sehat Nangka', scores: [4, 5, 4, 4, 3, 4] },
+      { code: 'A07', name: 'Apotek Mitra Farma Marpoyan', scores: [4, 4, 4, 3, 4, 3] },
+      { code: 'A08', name: 'Apotek Sehat Bersama Arifin Ahmad', scores: [4, 4, 5, 4, 4, 4] },
+      { code: 'A09', name: 'Apotek Bunda Kandis Rumbai', scores: [3, 4, 4, 3, 3, 3] },
+      { code: 'A10', name: 'Apotek Prima Medika Riau', scores: [4, 4, 4, 4, 4, 4] },
+      { code: 'A11', name: 'Apotek Kimia Farma Ahmad Yani', scores: [5, 4, 4, 5, 4, 4] },
+      { code: 'A12', name: 'Apotek K-24 Subrantas', scores: [5, 4, 5, 5, 5, 4] },
+      { code: 'A13', name: 'Apotek Viva Health Durian', scores: [4, 4, 4, 4, 3, 4] },
+      { code: 'A14', name: 'Apotek Anugerah Farma Gobah', scores: [3, 5, 4, 3, 3, 3] },
+      { code: 'A15', name: 'Apotek Lancang Kuning Soekarno Hatta', scores: [4, 4, 3, 4, 4, 4] },
+      { code: 'A16', name: 'Apotek Sentosa Hangtuah', scores: [3, 4, 3, 4, 3, 3] },
+      { code: 'A17', name: 'Apotek Kasih Ibu Kulim', scores: [3, 5, 4, 3, 3, 3] },
+      { code: 'A18', name: 'Apotek Melati Farma Tangkerang', scores: [4, 4, 4, 3, 3, 4] },
+      { code: 'A19', name: 'Apotek Karya Medika Tampan', scores: [4, 5, 4, 4, 4, 3] },
+      { code: 'A20', name: 'Apotek Keluarga Sehat Sail', scores: [3, 4, 4, 4, 3, 4] }
+    ];
+
+    let criteriaList = JSON.parse(JSON.stringify(DEFAULT_CRITERIA));
+    let apotekList = JSON.parse(JSON.stringify(DEFAULT_APOTEK));
+    let currentTab = 'dashboard';
+    let chartMode = 'bayes';
+    let calcSubTab = 'rekap';
+    let dashboardChartInstance = null;
+
+    // Format angka desimal dengan koma (gaya Indonesia)
+    function fmt(num, digits = 3) {
+      return num.toFixed(digits).replace('.', ',');
+    }
+
+    // Toast notification helper
+    function showPrintHint() { showToast("Untuk cetak/simpan PDF, gunakan menu Export → PDF pada halaman artifact ini."); }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bgClass = type === 'error' ? 'bg-rose-700 border-rose-500' : 'bg-blue-800 border-blue-600';
+      toast.className = `${bgClass} text-white px-4 py-3 rounded-xl shadow-lg border text-xs font-bold flex items-center gap-2 transition-all transform translate-y-2 opacity-0`;
+      toast.innerHTML = `<i data-lucide="${type === 'error' ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 text-amber-300 shrink-0"></i><span>${message}</span>`;
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    // Login & Logout Handlers
+    document.getElementById('login-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      enterSystem(false);
+    });
+
+    function enterSystem(isDemo) {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+      recalculateAll();
+      showToast(isDemo ? 'Berhasil masuk dalam Mode Demo Interaktif!' : 'Selamat datang di ApotekPick SPK Pekanbaru!');
+    }
+
+    function logoutSystem() {
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+    }
+
+    function toggleMobileSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      const overlay = document.getElementById('sidebar-overlay');
+      sidebar.classList.toggle('-translate-x-full');
+      overlay.classList.toggle('hidden');
+    }
+
+    // Navigasi Sidebar
+    const TAB_TITLES = {
+      'dashboard': 'Dashboard Ringkasan SPK',
+      'data-apotek': 'Data Apotek & Matriks Keputusan',
+      'kriteria': 'Kriteria Penilaian & Pembobotan',
+      'perhitungan': 'Perhitungan Metode Bayes & MPE',
+      'ahp': 'Analisis Analytic Hierarchy Process (AHP)',
+      'asisten-ai': 'Asisten AI & Analisis Cerdas ApotekPick',
+      'laporan': 'Laporan Rekomendasi Apotek Terbaik'
+    };
+
+    function switchTab(tabId) {
+      currentTab = tabId;
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+      document.getElementById('page-heading').textContent = TAB_TITLES[tabId] || 'ApotekPick';
+
+      // Update active button styling
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        if (btn.dataset.tab === tabId) {
+          btn.className = 'nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition text-left bg-white text-blue-950 shadow-md';
+        } else {
+          btn.className = 'nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition text-left text-blue-100 hover:bg-white/10';
+        }
+      });
+
+      // Close mobile drawer if open
+      const sidebar = document.getElementById('sidebar');
+      if (!sidebar.classList.contains('-translate-x-full') && window.innerWidth < 1024) {
+        toggleMobileSidebar();
+      }
+      lucide.createIcons();
+    }
+
+    // Kalkulasi Utama Bayes & MPE (Sesuai rumus laporan & SPKApotik.java)
+    function computeResults() {
+      const weights = criteriaList.map(c => c.weight);
+
+      const items = apotekList.map((ap, idx) => {
+        let bayesParts = [];
+        let mpeParts = [];
+        let bayesSum = 0;
+        let mpeSum = 0;
+
+        for (let j = 0; j < 6; j++) {
+          const x = ap.scores[j];
+          const w = weights[j];
+          const bVal = x * w;
+          const mVal = Math.pow(x, w);
+          bayesParts.push(bVal);
+          mpeParts.push(mVal);
+          bayesSum += bVal;
+          mpeSum += mVal;
+        }
+
+        // Pembulatan 4 desimal seperti pada SPKApotik.java
+        bayesSum = Math.round(bayesSum * 10000) / 10000;
+        mpeSum = Math.round(mpeSum * 10000) / 10000;
+
+        return {
+          index: idx,
+          code: ap.code,
+          name: ap.name,
+          scores: ap.scores,
+          bayesParts,
+          mpeParts,
+          bayes: bayesSum,
+          mpe: mpeSum,
+          rankBayes: 1,
+          rankMpe: 1
+        };
+      });
+
+      // Hitung peringkat (competition ranking 1, 2, 3, 4, 4, 6...) seperti fungsi peringkat() di SPKApotik.java
+      for (let i = 0; i < items.length; i++) {
+        let rB = 1;
+        let rM = 1;
+        for (let k = 0; k < items.length; k++) {
+          if (items[k].bayes > items[i].bayes) rB++;
+          if (items[k].mpe > items[i].mpe) rM++;
+        }
+        items[i].rankBayes = rB;
+        items[i].rankMpe = rM;
+      }
+
+      return items;
+    }
+
+    function recalculateAll() {
+      const results = computeResults();
+      const sortedByBayes = [...results].sort((a, b) => a.rankBayes - b.rankBayes || a.rankMpe - b.rankMpe);
+
+      // Update Stat Cards
+      document.getElementById('stat-total-apotek').textContent = results.length;
+      const totalWeight = criteriaList.reduce((acc, c) => acc + c.weight, 0);
+      document.getElementById('stat-total-bobot').textContent = fmt(totalWeight, 2);
+      const syncEl = document.getElementById('ai-data-sync-status');
+      if (syncEl) {
+        syncEl.textContent = `${results.length} Apotek • Bobot ${fmt(totalWeight, 2)}`;
+      }
+
+      if (sortedByBayes.length > 0) {
+        const w1 = sortedByBayes[0];
+        document.getElementById('stat-winner-name').textContent = `${w1.name} (${w1.code})`;
+        document.getElementById('stat-winner-score').textContent = `Bayes: ${fmt(w1.bayes, 3)} • MPE: ${fmt(w1.mpe, 4)}`;
+
+        // Update Podium di Tab Laporan
+        document.getElementById('podium-1-name').textContent = `${w1.name} (${w1.code})`;
+        document.getElementById('podium-1-bayes').textContent = fmt(w1.bayes, 3);
+        document.getElementById('podium-1-mpe').textContent = fmt(w1.mpe, 4);
+      }
+      if (sortedByBayes.length > 1) {
+        const w2 = sortedByBayes[1];
+        document.getElementById('podium-2-name').textContent = `${w2.name} (${w2.code})`;
+        document.getElementById('podium-2-bayes').textContent = fmt(w2.bayes, 3);
+        document.getElementById('podium-2-mpe').textContent = fmt(w2.mpe, 4);
+      }
+      if (sortedByBayes.length > 2) {
+        const w3 = sortedByBayes[2];
+        document.getElementById('podium-3-name').textContent = `${w3.name} (${w3.code})`;
+        document.getElementById('podium-3-bayes').textContent = fmt(w3.bayes, 3);
+        document.getElementById('podium-3-mpe').textContent = fmt(w3.mpe, 4);
+      }
+
+      renderDashboardChart(results);
+      renderTop5List(sortedByBayes.slice(0, 5));
+      renderDataApotekTable();
+      renderKriteriaTable();
+      renderCalcTable(results);
+      lucide.createIcons();
+    }
+
+    // Render Grafik Batang Interaktif pada Dashboard
+    function setChartMode(mode) {
+      chartMode = mode;
+      const btnB = document.getElementById('btn-chart-bayes');
+      const btnM = document.getElementById('btn-chart-mpe');
+      if (mode === 'bayes') {
+        btnB.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-700 text-white shadow-xs transition';
+        btnM.className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-blue-800 hover:bg-blue-100 transition';
+      } else {
+        btnM.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-700 text-white shadow-xs transition';
+        btnB.className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-blue-800 hover:bg-blue-100 transition';
+      }
+      renderDashboardChart(computeResults());
+    }
+
+    function renderDashboardChart(results) {
+      const canvas = document.getElementById('dashboard-chart-canvas');
+      if (!canvas) return;
+      const isBayes = chartMode === 'bayes';
+
+      const labels = results.map(r => r.code);
+      const dataValues = results.map(r => (isBayes ? r.bayes : r.mpe));
+      const bgColors = results.map(r => {
+        const rank = isBayes ? r.rankBayes : r.rankMpe;
+        if (rank === 1) return '#f59e0b';
+        if (rank <= 5) return '#2563eb';
+        return '#1e3a8a';
+      });
+
+      if (dashboardChartInstance) {
+        dashboardChartInstance.destroy();
+      }
+
+      dashboardChartInstance = new Chart(canvas, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: isBayes ? 'Skor Bayes' : 'Skor MPE',
+            data: dataValues,
+            backgroundColor: bgColors,
+            borderRadius: 6,
+            borderSkipped: false
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#1e3a8a',
+              padding: 10,
+              cornerRadius: 10,
+              callbacks: {
+                title: (items) => {
+                  const idx = items[0].dataIndex;
+                  return `${results[idx].code} — ${results[idx].name}`;
+                },
+                label: (ctx) => {
+                  const item = results[ctx.dataIndex];
+                  return isBayes
+                    ? ` Skor Bayes: ${fmt(item.bayes, 3)} (Peringkat #${item.rankBayes})`
+                    : ` Skor MPE: ${fmt(item.mpe, 4)} (Peringkat #${item.rankMpe})`;
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              min: isBayes ? 3.0 : 7.2,
+              max: isBayes ? 5.0 : 8.0,
+              grid: { color: '#dbeafe' },
+              ticks: { font: { family: 'JetBrains Mono', size: 11 } }
+            },
+            x: {
+              grid: { display: false },
+              ticks: { font: { family: 'Plus Jakarta Sans', weight: 'bold', size: 11 } }
+            }
+          }
+        }
+      });
+    }
+
+    function renderTop5List(top5) {
+      const container = document.getElementById('dashboard-top5-list');
+      container.innerHTML = top5.map((item, idx) => {
+        const isFirst = idx === 0;
+        return `
+          <div class="flex items-center justify-between p-3 rounded-xl border ${isFirst ? 'bg-amber-50/90 border-amber-300' : 'bg-blue-50/40 border-blue-100'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-7 h-7 rounded-lg ${isFirst ? 'bg-amber-500 text-white' : 'bg-blue-700 text-white'} font-black text-xs flex items-center justify-center shrink-0">
+                #${item.rankBayes}
+              </span>
+              <div class="min-w-0">
+                <p class="font-bold text-xs text-slate-900 truncate">${item.name}</p>
+                <p class="text-[11px] text-slate-500">${item.code} • MPE: ${fmt(item.mpe, 4)}</p>
+              </div>
+            </div>
+            <span class="font-black text-xs ${isFirst ? 'text-amber-800' : 'text-blue-800'} shrink-0 ml-2">
+              ${fmt(item.bayes, 3)}
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Render Tabel Data Apotek (Tab 2)
+    function renderDataApotekTable() {
+      const query = (document.getElementById('search-apotek')?.value || '').toLowerCase();
+      const tbody = document.getElementById('tbody-data-apotek');
+
+      const filtered = apotekList
+        .map((item, idx) => ({ ...item, originalIndex: idx }))
+        .filter(item => item.code.toLowerCase().includes(query) || item.name.toLowerCase().includes(query));
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 font-medium">Tidak ada apotek yang sesuai dengan pencarian "${query}".</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => {
+        const idx = item.originalIndex;
+        const selectsHtml = item.scores.map((val, cIdx) => `
+          <td class="py-2.5 px-2 text-center">
+            <select onchange="updateApotekScore(${idx}, ${cIdx}, this.value)" class="px-2 py-1 rounded-lg border border-blue-200 bg-blue-50/50 hover:bg-white font-bold text-blue-950 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
+              ${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === val ? 'selected' : ''}>${n}</option>`).join('')}
+            </select>
+          </td>
+        `).join('');
+
+        return `
+          <tr class="hover:bg-blue-50/50 transition">
+            <td class="py-2.5 px-3.5 font-extrabold text-blue-800">${item.code}</td>
+            <td class="py-2.5 px-3.5 font-semibold text-slate-800">${item.name}</td>
+            ${selectsHtml}
+            <td class="py-2.5 px-3.5 text-center">
+              <div class="inline-flex items-center gap-1">
+                <button onclick="openEditModal(${idx})" class="p-1.5 rounded-lg text-blue-700 hover:bg-blue-100 transition" title="Edit Apotek">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button onclick="deleteApotek(${idx})" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition" title="Hapus Apotek">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    function updateApotekScore(apotekIdx, critIdx, newVal) {
+      apotekList[apotekIdx].scores[critIdx] = parseInt(newVal, 10);
+      recalculateAll();
+      showToast(`Skor ${apotekList[apotekIdx].code} diperbarui — Peringkat dihitung ulang.`);
+    }
+
+    // Modal Tambah / Edit Apotek
+    function openAddModal() {
+      document.getElementById('modal-title').textContent = 'Tambah Alternatif Apotek Baru';
+      document.getElementById('edit-index').value = '-1';
+      const nextNum = apotekList.length + 1;
+      document.getElementById('input-kode').value = `A${String(nextNum).padStart(2, '0')}`;
+      document.getElementById('input-nama').value = '';
+      ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].forEach(c => {
+        document.getElementById(`input-${c}`).value = '4';
+      });
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+      document.getElementById('modal-backdrop').classList.add('flex');
+    }
+
+    function openEditModal(idx) {
+      const item = apotekList[idx];
+      document.getElementById('modal-title').textContent = `Edit Data ${item.code}`;
+      document.getElementById('edit-index').value = idx;
+      document.getElementById('input-kode').value = item.code;
+      document.getElementById('input-nama').value = item.name;
+      item.scores.forEach((s, i) => {
+        document.getElementById(`input-c${i + 1}`).value = String(s);
+      });
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+      document.getElementById('modal-backdrop').classList.add('flex');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      document.getElementById('modal-backdrop').classList.remove('flex');
+    }
+
+    document.getElementById('apotek-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const idx = parseInt(document.getElementById('edit-index').value, 10);
+      const code = document.getElementById('input-kode').value.trim();
+      const name = document.getElementById('input-nama').value.trim();
+      const scores = [
+        parseInt(document.getElementById('input-c1').value, 10),
+        parseInt(document.getElementById('input-c2').value, 10),
+        parseInt(document.getElementById('input-c3').value, 10),
+        parseInt(document.getElementById('input-c4').value, 10),
+        parseInt(document.getElementById('input-c5').value, 10),
+        parseInt(document.getElementById('input-c6').value, 10)
+      ];
+
+      if (idx === -1) {
+        apotekList.push({ code, name, scores });
+        showToast(`Alternatif ${code} (${name}) berhasil ditambahkan!`);
+      } else {
+        apotekList[idx] = { code, name, scores };
+        showToast(`Data ${code} berhasil diperbarui!`);
+      }
+      closeModal();
+      recalculateAll();
+    });
+
+    function deleteApotek(idx) {
+      if (apotekList.length <= 5) {
+        showToast('Minimal harus tersisa 5 alternatif apotek untuk analisis AHP.', 'error');
+        return;
+      }
+      const removed = apotekList.splice(idx, 1)[0];
+      recalculateAll();
+      showToast(`Alternatif ${removed.code} dihapus dari matriks.`);
+    }
+
+    // Render Tabel Kriteria & Pembobotan (Tab 3)
+    function renderKriteriaTable() {
+      const tbody = document.getElementById('tbody-kriteria');
+      tbody.innerHTML = criteriaList.map((c, idx) => `
+        <tr class="hover:bg-blue-50/40">
+          <td class="py-3 px-4 font-extrabold text-blue-800">${c.code}</td>
+          <td class="py-3 px-4 font-bold text-slate-800">${c.name}</td>
+          <td class="py-3 px-4 text-slate-600">${c.desc}</td>
+          <td class="py-3 px-4 text-center">
+            <input type="number" step="0.01" min="0.01" max="1" value="${c.weight.toFixed(2)}"
+                   onchange="updateCriterionWeight(${idx}, this.value)"
+                   class="w-24 px-2.5 py-1.5 rounded-lg border border-blue-200 text-center font-extrabold text-blue-950 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </td>
+          <td class="py-3 px-4 text-right font-bold text-blue-700">${Math.round(c.weight * 100)}%</td>
+        </tr>
+      `).join('');
+
+      const sum = criteriaList.reduce((acc, c) => acc + c.weight, 0);
+      const isValid = Math.abs(sum - 1.0) < 0.001;
+      document.getElementById('tfoot-total-weight').textContent = fmt(sum, 2);
+      document.getElementById('tfoot-total-percent').textContent = `${Math.round(sum * 100)}%`;
+
+      const badge = document.getElementById('weight-status-badge');
+      if (isValid) {
+        badge.className = 'px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-blue-900 text-xs font-extrabold flex items-center gap-1.5';
+        badge.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>Total Bobot: ${fmt(sum, 2)} (Valid)</span>`;
+      } else {
+        badge.className = 'px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-extrabold flex items-center gap-1.5';
+        badge.innerHTML = `<i data-lucide="alert-triangle" class="w-4 h-4"></i><span>Total Bobot: ${fmt(sum, 2)} (Harus 1,00)</span>`;
+      }
+      lucide.createIcons();
+    }
+
+    function updateCriterionWeight(idx, val) {
+      const parsed = parseFloat(val);
+      if (isNaN(parsed) || parsed <= 0) {
+        showToast('Bobot harus lebih besar dari 0.', 'error');
+        renderKriteriaTable();
+        return;
+      }
+      criteriaList[idx].weight = parsed;
+      recalculateAll();
+    }
+
+    function normalizeWeights() {
+      const sum = criteriaList.reduce((acc, c) => acc + c.weight, 0);
+      if (sum <= 0) return;
+      criteriaList = criteriaList.map(c => ({
+        ...c,
+        weight: Math.round((c.weight / sum) * 10000) / 10000
+      }));
+      recalculateAll();
+      showToast('Seluruh bobot kriteria berhasil dinormalisasi menjadi 1,00.');
+    }
+
+    // Render Tabel Perhitungan Bayes & MPE (Tab 4)
+    function setCalcSubTab(sub) {
+      calcSubTab = sub;
+      ['rekap', 'bayes', 'mpe'].forEach(id => {
+        const btn = document.getElementById(`subtab-${id}`);
+        if (id === sub) {
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-700 text-white shadow-xs transition';
+        } else {
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-blue-800 hover:bg-blue-100 transition';
+        }
+      });
+      renderCalcTable(computeResults());
+    }
+
+    function renderCalcTable(results) {
+      const wrapper = document.getElementById('calc-table-wrapper');
+
+      if (calcSubTab === 'rekap') {
+        const sorted = [...results].sort((a, b) => a.rankBayes - b.rankBayes || a.rankMpe - b.rankMpe);
+        wrapper.innerHTML = `
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-blue-800 text-white">
+                <th class="py-3 px-3 font-bold">Kode</th>
+                <th class="py-3 px-3 font-bold">Nama Apotek</th>
+                <th class="py-3 px-3 font-bold text-right">Skor Bayes</th>
+                <th class="py-3 px-3 font-bold text-center">Rk Bayes</th>
+                <th class="py-3 px-3 font-bold text-right">Skor MPE</th>
+                <th class="py-3 px-3 font-bold text-center">Rk MPE</th>
+                <th class="py-3 px-3 font-bold text-center">Selisih Rk</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-blue-50">
+              ${sorted.map(item => {
+                const diff = Math.abs(item.rankBayes - item.rankMpe);
+                const isFirst = item.rankBayes === 1;
+                return `
+                  <tr class="${isFirst ? 'bg-amber-50/90 font-bold' : 'hover:bg-blue-50/40'}">
+                    <td class="py-2.5 px-3 font-extrabold text-blue-800">${item.code}</td>
+                    <td class="py-2.5 px-3 text-slate-800">${item.name}</td>
+                    <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900">${fmt(item.bayes, 3)}</td>
+                    <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded-full ${isFirst ? 'bg-amber-500 text-white' : 'bg-blue-100 text-blue-800'} font-bold">${item.rankBayes}</span></td>
+                    <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900">${fmt(item.mpe, 4)}</td>
+                    <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded-full ${item.rankMpe === 1 ? 'bg-amber-500 text-white' : 'bg-sky-100 text-sky-800'} font-bold">${item.rankMpe}</span></td>
+                    <td class="py-2.5 px-3 text-center font-bold ${diff > 0 ? 'text-amber-700' : 'text-slate-400'}">${diff}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        `;
+      } else if (calcSubTab === 'bayes') {
+        wrapper.innerHTML = `
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-blue-800 text-white">
+                <th class="py-3 px-3 font-bold">Kode</th>
+                <th class="py-3 px-3 font-bold">Nama Apotek</th>
+                <th class="py-3 px-2 font-bold text-right">C1&middot;W1</th>
+                <th class="py-3 px-2 font-bold text-right">C2&middot;W2</th>
+                <th class="py-3 px-2 font-bold text-right">C3&middot;W3</th>
+                <th class="py-3 px-2 font-bold text-right">C4&middot;W4</th>
+                <th class="py-3 px-2 font-bold text-right">C5&middot;W5</th>
+                <th class="py-3 px-2 font-bold text-right">C6&middot;W6</th>
+                <th class="py-3 px-3 font-bold text-right bg-blue-950">Total Bayes</th>
+                <th class="py-3 px-3 font-bold text-center bg-blue-950">Peringkat</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-blue-50">
+              ${results.map(item => `
+                <tr class="${item.rankBayes === 1 ? 'bg-amber-50/90 font-bold' : 'hover:bg-blue-50/40'}">
+                  <td class="py-2.5 px-3 font-extrabold text-blue-800">${item.code}</td>
+                  <td class="py-2.5 px-3 text-slate-800">${item.name}</td>
+                  ${item.bayesParts.map(v => `<td class="py-2.5 px-2 text-right font-mono">${fmt(v, 2)}</td>`).join('')}
+                  <td class="py-2.5 px-3 text-right font-mono font-extrabold text-blue-950">${fmt(item.bayes, 3)}</td>
+                  <td class="py-2.5 px-3 text-center font-extrabold">${item.rankBayes}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      } else {
+        wrapper.innerHTML = `
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-blue-800 text-white">
+                <th class="py-3 px-3 font-bold">Kode</th>
+                <th class="py-3 px-3 font-bold">Nama Apotek</th>
+                <th class="py-3 px-2 font-bold text-right">C1^W1</th>
+                <th class="py-3 px-2 font-bold text-right">C2^W2</th>
+                <th class="py-3 px-2 font-bold text-right">C3^W3</th>
+                <th class="py-3 px-2 font-bold text-right">C4^W4</th>
+                <th class="py-3 px-2 font-bold text-right">C5^W5</th>
+                <th class="py-3 px-2 font-bold text-right">C6^W6</th>
+                <th class="py-3 px-3 font-bold text-right bg-blue-950">Total MPE</th>
+                <th class="py-3 px-3 font-bold text-center bg-blue-950">Peringkat</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-blue-50">
+              ${results.map(item => `
+                <tr class="${item.rankMpe === 1 ? 'bg-amber-50/90 font-bold' : 'hover:bg-blue-50/40'}">
+                  <td class="py-2.5 px-3 font-extrabold text-blue-800">${item.code}</td>
+                  <td class="py-2.5 px-3 text-slate-800">${item.name}</td>
+                  ${item.mpeParts.map(v => `<td class="py-2.5 px-2 text-right font-mono">${fmt(v, 3)}</td>`).join('')}
+                  <td class="py-2.5 px-3 text-right font-mono font-extrabold text-blue-950">${fmt(item.mpe, 4)}</td>
+                  <td class="py-2.5 px-3 text-center font-extrabold">${item.rankMpe}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+    }
+
+    function resetDefaultData() {
+      criteriaList = JSON.parse(JSON.stringify(DEFAULT_CRITERIA));
+      apotekList = JSON.parse(JSON.stringify(DEFAULT_APOTEK));
+      recalculateAll();
+      showToast('Seluruh data 20 apotek & bobot dikembalikan ke nilai default.');
+    }
+
+    // =====================================================================
+    // FITUR ASISTEN AI APOTEKPICK (GEMINI API + FALLBACK CERDAS OFFLINE)
+    // =====================================================================
+    function buildSpkContextSummary() {
+      const results = computeResults();
+      const sorted = [...results].sort((a, b) => a.rankBayes - b.rankBayes || a.rankMpe - b.rankMpe);
+      const critStr = criteriaList.map(c => `${c.code} (${c.name}, bobot=${c.weight.toFixed(2)})`).join('; ');
+      const altStr = sorted.map(r =>
+        `${r.code} ${r.name}: skor=[${r.scores.join(',')}], Bayes=${r.bayes.toFixed(3)} (Rk ${r.rankBayes}), MPE=${r.mpe.toFixed(4)} (Rk ${r.rankMpe})`
+      ).join('\n');
+
+      return `Konteks Data SPK ApotekPick Kota Pekanbaru:
+Kriteria (Skala 1-5): ${critStr}
+Data & Peringkat Apotek Saat Ini:
+${altStr}
+Analisis AHP (Top 5): A01 (0.2207, Rank 1), A12 (0.2145, Rank 2), A05 (0.2056, Rank 3), A11 (0.1796, Rank 4), A02 (0.1796, Rank 4), dengan CR = 0.0251 (<= 0.10 Konsisten).`;
+    }
+
+    async function callGeminiWithFallback(promptText, fallbackGeneratorFn) {
+      // Halaman terbit tidak bisa memanggil API eksternal; gunakan jawaban berbasis aturan lokal.
+      return fallbackGeneratorFn();
+    }
+
+    function formatAiMarkdownToHtml(md) {
+      return md
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n\n/g, '<br><br>')
+        .replace(/\n/g, '<br>');
+    }
+
+    function generateLocalOfflineAnswer(question) {
+      const q = question.toLowerCase();
+      const results = computeResults();
+      const sorted = [...results].sort((a, b) => a.rankBayes - b.rankBayes || a.rankMpe - b.rankMpe);
+      const top1 = sorted[0];
+      const top2 = sorted[1];
+      const top3 = sorted[2];
+
+      if (q.includes('panam') || q.includes('subrantas') || q.includes('roxy')) {
+        const panamList = sorted.filter(r =>
+          r.name.toLowerCase().includes('panam') ||
+          r.name.toLowerCase().includes('subrantas') ||
+          r.name.toLowerCase().includes('tampan')
+        );
+        const listHtml = panamList.map(p =>
+          `• <strong>${p.name} (${p.code})</strong> — Skor Bayes <strong>${fmt(p.bayes, 3)}</strong> (Rank #${p.rankBayes}), MPE <strong>${fmt(p.mpe, 4)}</strong>, Harga (C2): ${p.scores[1]}/5, Jam Ops (C5): ${p.scores[4]}/5.`
+        ).join('<br>');
+        return `Berdasarkan data koridor Panam / H.R. Soebrantas & Tampan saat ini:<br><br>${listHtml}<br><br><strong>Saran AI:</strong> Jika mengutamakan layanan <strong>24 jam penuh</strong>, pilih <strong>Apotek K-24 Subrantas (A12)</strong>. Namun jika mengutamakan <strong>harga paling terjangkau (C2=5)</strong>, <strong>Apotek Roxy Panam (A05)</strong> adalah pilihan terbaik.`;
+      }
+
+      if (q.includes('banding') || (q.includes('a01') && q.includes('a12')) || (q.includes('sudirman') && q.includes('subrantas'))) {
+        const a01 = results.find(r => r.code === 'A01') || top1;
+        const a12 = results.find(r => r.code === 'A12') || top2;
+        return `<strong>Perbandingan Head-to-Head (${a01.code} vs ${a12.code}):</strong><br><br>` +
+          `1. <strong>${a01.name} (${a01.code}):</strong> Bayes <strong>${fmt(a01.bayes, 3)}</strong> | MPE <strong>${fmt(a01.mpe, 4)}</strong> | Skor Kriteria: [${a01.scores.join(', ')}]. Unggul di <strong>Fasilitas & Kebersihan (C6 = ${a01.scores[5]}/5)</strong>.<br>` +
+          `2. <strong>${a12.name} (${a12.code}):</strong> Bayes <strong>${fmt(a12.bayes, 3)}</strong> | MPE <strong>${fmt(a12.mpe, 4)}</strong> | Skor Kriteria: [${a12.scores.join(', ')}]. Memiliki skor seimbang pada C1–C5 dengan C6 = ${a12.scores[5]}/5.<br><br>` +
+          `<strong>Kesimpulan:</strong> <strong>${a01.name}</strong> unggul tipis berkat kenyamanan fasilitas ruang tunggu yang maksimal.`;
+      }
+
+      if (q.includes('pelayanan') || q.includes('apoteker') || q.includes('ramah')) {
+        const bestService = [...sorted].filter(r => r.scores[2] === 5);
+        const listHtml = bestService.map(p =>
+          `• <strong>${p.name} (${p.code})</strong> — Skor Pelayanan C3 = <strong>5/5</strong> (Bayes: ${fmt(p.bayes, 3)}, Rank #${p.rankBayes})`
+        ).join('<br>');
+        return `Berikut daftar apotek dengan skor <strong>Pelayanan Apoteker (C3) tertinggi (5/5)</strong>:<br><br>${listHtml}<br><br>Rekomendasi utama di kategori ini adalah <strong>${bestService[0]?.name || top1.name}</strong>.`;
+      }
+
+      return `Berdasarkan perhitungan real-time pada <strong>${results.length} apotek</strong> di Kota Pekanbaru:<br><br>` +
+        `🥇 <strong>Peringkat #1: ${top1.name} (${top1.code})</strong> — Bayes: <strong>${fmt(top1.bayes, 3)}</strong> | MPE: <strong>${fmt(top1.mpe, 4)}</strong><br>` +
+        `🥈 <strong>Peringkat #2: ${top2.name} (${top2.code})</strong> — Bayes: <strong>${fmt(top2.bayes, 3)}</strong> | MPE: <strong>${fmt(top2.mpe, 4)}</strong><br>` +
+        `🥉 <strong>Peringkat #3: ${top3.name} (${top3.code})</strong> — Bayes: <strong>${fmt(top3.bayes, 3)}</strong> | MPE: <strong>${fmt(top3.mpe, 4)}</strong><br><br>` +
+        `Anda dapat menanyakan perbandingan antar-apotek, filter wilayah (Sudirman, Panam, Harapan Raya, Rumbai), atau kebutuhan khusus seperti buka 24 jam dan harga termurah.`;
+    }
+
+    function generateLocalExecutiveSummary() {
+      const results = computeResults();
+      const sorted = [...results].sort((a, b) => a.rankBayes - b.rankBayes || a.rankMpe - b.rankMpe);
+      const top1 = sorted[0];
+      const top2 = sorted[1];
+      const top3 = sorted[2];
+      const topCrit = [...criteriaList].sort((a, b) => b.weight - a.weight)[0];
+
+      // Cari contoh tie di Bayes yang dipecah MPE
+      let tieNote = `Metode MPE memberikan pembobotan eksponensial (X<sub>ij</sub><sup>W<sub>j</sub></sup>) sehingga mampu membedakan alternatif dengan skor aditif berdekatan secara lebih sensitif.`;
+      for (let i = 0; i < sorted.length - 1; i++) {
+        if (sorted[i].bayes === sorted[i + 1].bayes && sorted[i].mpe !== sorted[i + 1].mpe) {
+          tieNote = `Pada Metode Bayes terdapat nilai kembar (<em>tie</em>) sebesar <strong>${fmt(sorted[i].bayes, 3)}</strong> antara <strong>${sorted[i].code}</strong> dan <strong>${sorted[i + 1].code}</strong>. Metode MPE berhasil memecah kembar tersebut secara tajam: <strong>${sorted[i].code} (${fmt(sorted[i].mpe, 4)})</strong> unggul atas <strong>${sorted[i + 1].code} (${fmt(sorted[i + 1].mpe, 4)})</strong>.`;
+          break;
+        }
+      }
+
+      return `
+        <p><strong>1. Rekomendasi Utama &amp; Dominasi Kriteria:</strong> Dengan prioritas kriteria tertinggi pada <strong>${topCrit.name} (${topCrit.code} = ${fmt(topCrit.weight, 2)})</strong>, peringkat pertama diraih oleh <strong>${top1.name} (${top1.code})</strong> dengan skor Bayes <strong>${fmt(top1.bayes, 3)}</strong> dan skor MPE <strong>${fmt(top1.mpe, 4)}</strong>, disusul <strong>${top2.name} (${top2.code})</strong> (Bayes ${fmt(top2.bayes, 3)}) dan <strong>${top3.name} (${top3.code})</strong> (Bayes ${fmt(top3.bayes, 3)}).</p>
+        <p><strong>2. Analisis Sensitivitas Bayes vs. MPE:</strong> ${tieNote}</p>
+        <p><strong>3. Validasi Konsistensi AHP:</strong> Pengujian matriks perbandingan berpasangan pada 5 kandidat teratas menghasilkan rasio konsistensi <strong>CR = 0,0251 (&le; 0,10)</strong>, mengonfirmasi bahwa struktur prioritas keputusan sangat konsisten dan layak dijadikan acuan pemilihan apotek terbaik di Kota Pekanbaru.</p>
+      `;
+    }
+
+    function appendChatBubble(sender, htmlContent) {
+      const box = document.getElementById('ai-chat-messages');
+      const div = document.createElement('div');
+      if (sender === 'user') {
+        div.className = 'flex items-start justify-end gap-2.5';
+        div.innerHTML = `
+          <div class="bg-blue-700 text-white rounded-2xl rounded-tr-none p-3.5 text-xs sm:text-sm shadow-2xs max-w-[85%] leading-relaxed">
+            ${htmlContent}
+          </div>
+        `;
+      } else {
+        div.className = 'flex items-start gap-2.5';
+        div.innerHTML = `
+          <div class="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i>
+          </div>
+          <div class="bg-white border border-blue-100 rounded-2xl rounded-tl-none p-3.5 text-xs sm:text-sm text-slate-700 shadow-2xs max-w-[88%] leading-relaxed">
+            ${htmlContent}
+          </div>
+        `;
+      }
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      lucide.createIcons();
+    }
+
+    async function handleChatQuery(questionText) {
+      appendChatBubble('user', questionText.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+
+      const box = document.getElementById('ai-chat-messages');
+      const loadingId = 'ai-loading-' + Date.now();
+      const loadDiv = document.createElement('div');
+      loadDiv.id = loadingId;
+      loadDiv.className = 'flex items-start gap-2.5';
+      loadDiv.innerHTML = `
+        <div class="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0">
+          <i data-lucide="loader-2" class="w-4 h-4 text-amber-300 animate-spin"></i>
+        </div>
+        <div class="bg-white border border-blue-100 rounded-2xl rounded-tl-none px-4 py-3 text-xs text-slate-500 italic">
+          Menganalisis matriks skor apotek Pekanbaru...
+        </div>
+      `;
+      box.appendChild(loadDiv);
+      box.scrollTop = box.scrollHeight;
+      lucide.createIcons();
+
+      const fullPrompt = `${buildSpkContextSummary()}\n\nPertanyaan Pengguna: ${questionText}`;
+      const replyHtml = await callGeminiWithFallback(fullPrompt, () => generateLocalOfflineAnswer(questionText));
+
+      document.getElementById(loadingId)?.remove();
+      appendChatBubble('ai', replyHtml);
+    }
+
+    document.getElementById('ai-chat-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const input = document.getElementById('ai-chat-input');
+      const q = input.value.trim();
+      if (!q) return;
+      input.value = '';
+      handleChatQuery(q);
+    });
+
+    function sendQuickPrompt(text) {
+      handleChatQuery(text);
+    }
+
+    function clearAiChat() {
+      const box = document.getElementById('ai-chat-messages');
+      box.innerHTML = `
+        <div class="flex items-start gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i>
+          </div>
+          <div class="bg-white border border-blue-100 rounded-2xl rounded-tl-none p-3.5 text-xs sm:text-sm text-slate-700 shadow-2xs max-w-[88%] leading-relaxed">
+            Sesi percakapan telah diatur ulang. Silakan ajukan pertanyaan baru mengenai peringkat atau perbandingan apotek di Kota Pekanbaru!
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    async function generateExecutiveSummary(targetElementId) {
+      const targetEl = document.getElementById(targetElementId);
+      if (!targetEl) return;
+
+      targetEl.innerHTML = `
+        <div class="flex items-center gap-2 text-blue-700 font-semibold py-2">
+          <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
+          <span>Menyusun ringkasan eksekutif cerdas dari data terkini...</span>
+        </div>
+      `;
+      lucide.createIcons();
+
+      const prompt = `${buildSpkContextSummary()}\n\nBuatkan Ringkasan Eksekutif Analisis SPK dalam 3 poin bernomor singkat dan padat: (1) Rekomendasi Apotek Terbaik & alasan skornya, (2) Analisis sensitivitas perbandingan metode Bayes vs MPE dalam memecah nilai kembar, dan (3) Kesimpulan konsistensi AHP.`;
+      const summaryHtml = await callGeminiWithFallback(prompt, generateLocalExecutiveSummary);
+
+      targetEl.innerHTML = summaryHtml;
+      showToast('Ringkasan eksekutif AI berhasil diperbarui!');
+    }
+
+    // Inisialisasi ikon saat halaman dimuat
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
